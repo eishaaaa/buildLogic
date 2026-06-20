@@ -1,4 +1,5 @@
 <?php
+
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception;
 
@@ -9,18 +10,16 @@ require 'PHPMailer/src/SMTP.php';
 session_start();
 require 'db_connect.php';
 
-// Initialize variables
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+error_log('Session: ' . print_r($_SESSION, true));
+
 $action = $_POST['action'] ?? '';
 $errors = [];
 $success = false;
 
-// Gmail SMTP credentials
-$gmailAddress = ''; // Replace with your Gmail address
-$gmailAppPassword = ''; // Replace with your Google App Password
-// Debugging: Log session status
-error_log('Session ID: ' . session_id());
+$gmailAddress = 'eishaturraazia.262@gmail.com';
+$gmailAppPassword = 'lalagqcvrpwlklll';
 
-// Registration Logic
 if ($action === 'register') {
     $companyName = trim($_POST['companyName'] ?? '');
     $phoneNumber = trim($_POST['phoneNumber'] ?? '');
@@ -29,7 +28,6 @@ if ($action === 'register') {
     $password = $_POST['password'] ?? '';
     $confirmPassword = $_POST['confirmPassword'] ?? '';
 
-    // Server-side validation
     if (empty($companyName) || empty($phoneNumber) || empty($emailAddress) || empty($companyLocation) || empty($password) || empty($confirmPassword)) {
         $errors[] = 'All fields are required';
     }
@@ -51,17 +49,14 @@ if ($action === 'register') {
 
     if (empty($errors)) {
         try {
-            // Check if email already exists
             $stmt = $pdo->prepare("SELECT id FROM users WHERE email = :email");
             $stmt->execute(['email' => $emailAddress]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($user) {
                 $errors[] = 'Email address already registered';
+                error_log("Registration failed: Email $emailAddress already exists");
             } else {
-                // Hash password
                 $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-
-                // Insert new user with role 'supplier'
                 $stmt = $pdo->prepare("INSERT INTO users (name, email, password, role) VALUES (:name, :email, :password, 'supplier')");
                 $stmt->execute([
                     'name' => $companyName,
@@ -69,14 +64,11 @@ if ($action === 'register') {
                     'password' => $hashedPassword
                 ]);
                 $usersId = $pdo->lastInsertId();
+                error_log("User inserted: ID=$usersId, email=$emailAddress");
 
-                // Generate 4-digit OTP
                 $otp = rand(1000, 9999);
-
-                // Send OTP via email using PHPMailer
                 $mail = new PHPMailer(true);
                 try {
-                    // SMTP settings
                     $mail->isSMTP();
                     $mail->Host = 'smtp.gmail.com';
                     $mail->SMTPAuth = true;
@@ -84,15 +76,12 @@ if ($action === 'register') {
                     $mail->Password = $gmailAppPassword;
                     $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
                     $mail->Port = 587;
-
-                    // Email details
                     $mail->setFrom($gmailAddress, 'BrickLogic');
                     $mail->addAddress($emailAddress);
                     $mail->isHTML(true);
                     $mail->Subject = 'Your OTP for BrickLogic Supplier Registration';
                     $mail->Body = "Dear $companyName,<br><br>Your OTP for supplier registration is: <strong>$otp</strong><br><br>Thank you,<br>BrickLogic Team";
                     $mail->AltBody = "Your OTP for BrickLogic supplier registration is: $otp";
-
                     $mail->send();
                     error_log("OTP $otp sent to $emailAddress");
                 } catch (Exception $e) {
@@ -112,13 +101,14 @@ if ($action === 'register') {
             error_log('Database error in registration: ' . $e->getMessage());
         }
     }
+    header('Content-Type: application/json');
+    echo json_encode(['success' => $success, 'errors' => $errors]);
+    exit();
 }
 
-// OTP Verification Logic
 if ($action === 'verify_otp') {
+    header('Content-Type: application/json');
     $otp = trim($_POST['otp'] ?? '');
-
-    // Check if session data exists
     if (!isset($_SESSION['supplier_otp'])) {
         $errors[] = 'Session expired or OTP not generated. Please register again.';
         error_log('Session supplier_otp not set during OTP verification');
@@ -132,7 +122,6 @@ if ($action === 'verify_otp') {
             error_log('Session supplier_data not set during OTP verification');
         } else {
             try {
-                // Insert into suppliers table
                 $stmt = $pdo->prepare("INSERT INTO suppliers (users_email, users_id, company_name, phone, location) VALUES (:users_email, :users_id, :company_name, :phone, :location)");
                 $stmt->execute([
                     'users_email' => $supplierData['emailAddress'],
@@ -142,35 +131,31 @@ if ($action === 'verify_otp') {
                     'location' => $supplierData['companyLocation']
                 ]);
                 error_log('Supplier data inserted into database');
-
-                // Clear session data
                 unset($_SESSION['supplier_otp']);
                 unset($_SESSION['supplier_data']);
-                $success = true;
-                error_log('OTP verified successfully, session cleared');
+                echo json_encode(['success' => true]);
+                exit();
             } catch (PDOException $e) {
                 $errors[] = 'Failed to insert supplier data: ' . $e->getMessage();
                 error_log('Database error in OTP verification: ' . $e->getMessage());
             }
         }
     }
+    echo json_encode(['success' => false, 'errors' => $errors]);
+    exit();
 }
 
-// Resend OTP Logic
 if ($action === 'resend_otp') {
+    header('Content-Type: application/json');
     $supplierData = $_SESSION['supplier_data'] ?? [];
     if (empty($supplierData)) {
         $errors[] = 'No supplier data found for resend';
         error_log('Session supplier_data not set during OTP resend');
     } else {
         try {
-            // Generate new 4-digit OTP
             $otp = rand(1000, 9999);
-
-            // Send OTP via email using PHPMailer
             $mail = new PHPMailer(true);
             try {
-                // SMTP settings
                 $mail->isSMTP();
                 $mail->Host = 'smtp.gmail.com';
                 $mail->SMTPAuth = true;
@@ -178,45 +163,42 @@ if ($action === 'resend_otp') {
                 $mail->Password = $gmailAppPassword;
                 $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
                 $mail->Port = 587;
-
-                // Email details
                 $mail->setFrom($gmailAddress, 'BrickLogic');
                 $mail->addAddress($supplierData['emailAddress']);
                 $mail->isHTML(true);
                 $mail->Subject = 'Your New OTP for BrickLogic Supplier Registration';
-                $mail->Body = "Dear {$supplierData['companyName']},<br><br>Your new OTP for supplier registration is: <strong>$otp</strong><br><br>Thank you,<br>BrickLogic Team<br><small>Inspired by Feeta.pk</small>";
-                $mail->AltBody = "Your new OTP for BrickLogic supplier registration is: $otp\n\nInspired by Feeta.pk";
-
+                $mail->Body = "Dear {$supplierData['companyName']},<br><br>Your new OTP for supplier registration is: <strong>$otp</strong><br><br>Thank you,<br>BrickLogic Team";
+                $mail->AltBody = "Your new OTP for BrickLogic supplier registration is: $otp";
                 $mail->send();
                 error_log("New OTP $otp sent to {$supplierData['emailAddress']}");
+                $_SESSION['supplier_otp'] = $otp;
+                echo json_encode(['success' => true]);
+                exit();
             } catch (Exception $e) {
                 $errors[] = 'Failed to resend OTP: ' . $mail->ErrorInfo;
                 error_log('PHPMailer Error on resend: ' . $mail->ErrorInfo);
-            }
-
-            if (empty($errors)) {
-                $_SESSION['supplier_otp'] = $otp;
-                $success = true;
-                error_log('New OTP stored in session');
             }
         } catch (Exception $e) {
             $errors[] = 'Error during OTP resend: ' . $e->getMessage();
             error_log('Error during OTP resend: ' . $e->getMessage());
         }
     }
+    echo json_encode(['success' => false, 'errors' => $errors]);
+    exit();
 }
 
-// Clean up PDO connection
 $pdo = null;
 ?>
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Supplier Registration - BrickLogic</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.5.2/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css" integrity="sha384-xOolHFLEh07PJGoPkLv1IbcEPTNtaed2xpHsD9ESMhqIYd0nLMwNLD69Npy4HI+N" crossorigin="anonymous">
     <style>
+        /* Your existing CSS */
         body {
             font-family: Arial, sans-serif;
             background-color: #f8f9fa;
@@ -226,28 +208,34 @@ $pdo = null;
             min-height: 100vh;
             margin: 0;
         }
+
         .modal-content {
             border-radius: 12px;
             max-width: 450px;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
         }
+
         .modal-header {
             border-bottom: none;
             padding-bottom: 0;
         }
+
         .modal-title {
             font-size: 1.5rem;
             font-weight: 600;
         }
+
         .form-control {
             border-radius: 6px;
             border: 1px solid #ced4da;
             padding: 10px;
         }
+
         .form-control:focus {
             border-color: #007bff;
             box-shadow: 0 0 5px rgba(0, 123, 255, 0.3);
         }
+
         .btn-primary {
             background-color: #007bff;
             border: none;
@@ -255,30 +243,23 @@ $pdo = null;
             padding: 10px;
             font-weight: 500;
         }
+
         .btn-primary:hover {
             background-color: #0056b3;
         }
-        .btn-supplier {
-            background-color: #ff6f00;
-            color: white;
-            border-radius: 6px;
-            padding: 12px 24px;
-            font-size: 1.1rem;
-            font-weight: 500;
-        }
-        .btn-supplier:hover {
-            background-color: #e65100;
-        }
+
         .error-message {
             color: #dc3545;
             font-size: 0.9rem;
             margin-top: 10px;
         }
+
         .otp-container {
             display: flex;
             gap: 10px;
             justify-content: center;
         }
+
         .otp-input {
             width: 50px;
             height: 50px;
@@ -288,15 +269,18 @@ $pdo = null;
             border-radius: 6px;
             padding: 0;
         }
+
         .otp-input:focus {
             border-color: #007bff;
             box-shadow: 0 0 5px rgba(0, 123, 255, 0.3);
             outline: none;
         }
+
         .resend-container {
             margin-top: 15px;
             text-align: center;
         }
+
         .resend-btn {
             color: #007bff;
             background: none;
@@ -304,14 +288,17 @@ $pdo = null;
             font-size: 0.9rem;
             cursor: pointer;
         }
+
         .resend-btn:disabled {
             color: #6c757d;
             cursor: not-allowed;
         }
+
         .countdown {
             color: #6c757d;
             font-size: 0.9rem;
         }
+
         .form-container {
             max-width: 450px;
             background: white;
@@ -319,6 +306,7 @@ $pdo = null;
             padding: 30px;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
         }
+
         .login-link {
             display: block;
             text-align: center;
@@ -327,12 +315,14 @@ $pdo = null;
             color: #007bff;
             text-decoration: none;
         }
+
         .login-link:hover {
             color: #0056b3;
             text-decoration: underline;
         }
     </style>
 </head>
+
 <body>
     <div class="form-container">
         <h2 class="text-center mb-4">Supplier Registration</h2>
@@ -362,9 +352,6 @@ $pdo = null;
                 <label for="confirmPassword">Confirm Password</label>
                 <input type="password" class="form-control" id="confirmPassword" name="confirmPassword" required>
             </div>
-            <?php if (!empty($errors) && $action === 'register'): ?>
-                <div class="error-message"><?php echo implode('<br>', $errors); ?></div>
-            <?php endif; ?>
             <button type="submit" class="btn btn-primary btn-block">Submit</button>
         </form>
         <a href="login.php" class="login-link">Already have an account? Login</a>
@@ -376,7 +363,7 @@ $pdo = null;
                 <div class="modal-header">
                     <h5 class="modal-title" id="otpModalLabel">OTP Verification</h5>
                     <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">×</span>
+                        <span aria-hidden="true">&times;</span>
                     </button>
                 </div>
                 <div class="modal-body">
@@ -396,9 +383,6 @@ $pdo = null;
                             <button type="button" class="resend-btn" id="resendBtn" disabled>Resend OTP</button>
                             <div class="countdown" id="countdown">Resend in 60s</div>
                         </div>
-                        <?php if (!empty($errors) && $action === 'verify_otp'): ?>
-                            <div class="error-message"><?php echo implode('<br>', $errors); ?></div>
-                        <?php endif; ?>
                         <button type="submit" class="btn btn-primary btn-block">Verify</button>
                     </form>
                 </div>
@@ -406,67 +390,64 @@ $pdo = null;
         </div>
     </div>
 
-    <script src="https://code.jquery.com/jquery-3.5.1.slim.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@4.5.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js" integrity="sha256-/xUj+3OJU5yExlq6GSYGSHk7tPXikynS7ogEvDej/m4=" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-Fy6S3B9q64WdZWQUiU+q4/2Lc9npb8tCaSX9FK7E8HnRr0Jz8D6OP9dO5Vg3Q9ct" crossorigin="anonymous"></script>
     <script>
-        <?php if ($success && $action === 'register'): ?>
-            $('.form-container').hide();
-            $('#otpModal').modal('show');
-        <?php endif; ?>
-        <?php if ($success && $action === 'verify_otp'): ?>
-            alert('Supplier account created successfully!');
-            $('#otpModal').modal('hide');
-            window.location.href = 'admin.php';
-        <?php endif; ?>
-        <?php if ($success && $action === 'resend_otp'): ?>
-            alert('New OTP sent successfully!');
-        <?php endif; ?>
-
-        // Supplier Form Validation
+        // Supplier Form Submission
         document.getElementById('supplierForm').addEventListener('submit', function(e) {
+            e.preventDefault();
             const fields = ['companyName', 'phoneNumber', 'emailAddress', 'companyLocation', 'password', 'confirmPassword'];
             for (let field of fields) {
                 if (!document.getElementById(field).value.trim()) {
                     alert('Please fill in all fields.');
-                    e.preventDefault();
                     return;
                 }
             }
-
             const emailAddress = document.getElementById('emailAddress').value.trim();
             const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
             if (!emailPattern.test(emailAddress)) {
                 alert('Please enter a valid email address.');
-                e.preventDefault();
                 return;
             }
-
             const phoneNumber = document.getElementById('phoneNumber').value.trim();
             const phonePattern = /^\+\d{10,15}$/;
             if (!phoneNumber.match(phonePattern)) {
                 alert('Please enter a valid phone number (e.g., +923001234567).');
-                e.preventDefault();
                 return;
             }
-
             const password = document.getElementById('password').value;
             const confirmPassword = document.getElementById('confirmPassword').value;
             if (password.length < 8) {
                 alert('Password must be at least 8 characters long.');
-                e.preventDefault();
                 return;
             }
             if (password !== confirmPassword) {
                 alert('Passwords do not match.');
-                e.preventDefault();
                 return;
             }
+            const formData = new FormData(this);
+            fetch(window.location.href, {
+                    method: 'POST',
+                    body: formData
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        $('.form-container').hide();
+                        $('#otpModal').modal('show');
+                    } else {
+                        alert('Registration failed: ' + (data.errors || ['Unknown error']).join('\n'));
+                    }
+                })
+                .catch(error => {
+                    console.error('Form submission error:', error);
+                    alert('An error occurred. Please try again.');
+                });
         });
 
         // OTP Input Handling
         const otpInputs = document.querySelectorAll('.otp-input');
         const otpHidden = document.getElementById('otpHidden');
-
         otpInputs.forEach((input, index) => {
             input.addEventListener('input', (e) => {
                 if (e.target.value.length === 1 && index < otpInputs.length - 1) {
@@ -474,13 +455,11 @@ $pdo = null;
                 }
                 updateHiddenOTP();
             });
-
             input.addEventListener('keydown', (e) => {
                 if (e.key === 'Backspace' && !e.target.value && index > 0) {
                     otpInputs[index - 1].focus();
                 }
             });
-
             input.addEventListener('paste', (e) => {
                 e.preventDefault();
                 const pastedData = e.clipboardData.getData('text').slice(0, 4);
@@ -499,14 +478,33 @@ $pdo = null;
             otpHidden.value = otp;
         }
 
-        // OTP Form Validation
+        // OTP Form Submission
         document.getElementById('otpForm').addEventListener('submit', function(e) {
+            e.preventDefault();
             const otp = otpHidden.value;
             if (!otp || otp.length !== 4 || !/^\d+$/.test(otp)) {
                 alert('Please enter a valid 4-digit OTP.');
-                e.preventDefault();
                 return;
             }
+            const formData = new FormData(this);
+            fetch(window.location.href, {
+                    method: 'POST',
+                    body: formData
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        alert('Supplier account created successfully!');
+                        $('#otpModal').modal('hide');
+                        window.location.href = 'admin.php';
+                    } else {
+                        alert('OTP verification failed: ' + (data.errors || ['Unknown error']).join('\n'));
+                    }
+                })
+                .catch(error => {
+                    console.error('OTP submission error:', error);
+                    alert('An error occurred. Please try again.');
+                });
         });
 
         // Resend OTP Countdown
@@ -527,27 +525,35 @@ $pdo = null;
 
         resendBtn.addEventListener('click', function() {
             fetch(window.location.href, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: 'action=resend_otp'
-            }).then(response => response.text())
-              .then(() => {
-                  alert('New OTP sent successfully!');
-                  countdown = 60;
-                  resendBtn.disabled = true;
-                  countdownElement.style.display = 'block';
-                  countdownElement.textContent = `Resend in ${countdown}s`;
-                  updateCountdown();
-              }).catch(error => {
-                  alert('Failed to resend OTP.');
-                  console.error('Resend OTP error:', error);
-              });
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded'
+                    },
+                    body: 'action=resend_otp'
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        alert('New OTP sent successfully!');
+                        countdown = 60;
+                        resendBtn.disabled = true;
+                        countdownElement.style.display = 'block';
+                        countdownElement.textContent = `Resend in ${countdown}s`;
+                        updateCountdown();
+                    } else {
+                        alert('Failed to resend OTP: ' + (data.errors || ['Unknown error']).join('\n'));
+                    }
+                })
+                .catch(error => {
+                    console.error('Resend OTP error:', error);
+                    alert('An error occurred while resending OTP.');
+                });
         });
 
-        // Start countdown when OTP modal is shown
-        $('#otpModal').on('shown.bs.modal', function () {
+        $('#otpModal').on('shown.bs.modal', function() {
             updateCountdown();
         });
     </script>
 </body>
+
 </html>

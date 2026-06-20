@@ -1,9 +1,7 @@
-
 <?php
 session_start();
 
-require 'db_connect.php'; // Ensure connect.php is in C:\xampp\htdocs\Practice\
-
+include 'db_connect.php'; // Ensure connect.php is in C:\xampp\htdocs\Practice\
 
 // Redirect to login if not authenticated or not a customer
 if (!isset($_SESSION['email']) || $_SESSION['role'] !== 'customer') {
@@ -127,8 +125,8 @@ function fetchAllSuppliers($pdo, $order_id = 0, $location_filter = '', $users_id
         }
 
         if (!empty($location_filter)) {
-            $whereClauses[] = "s.location = :location";
-            $params['location'] = $location_filter;
+            $whereClauses[] = "TRIM(s.location) LIKE :location";
+            $params['location'] = '%' . trim($location_filter) . '%';
         }
 
         if (!empty($whereClauses)) {
@@ -137,9 +135,13 @@ function fetchAllSuppliers($pdo, $order_id = 0, $location_filter = '', $users_id
 
         $query .= " GROUP BY s.id, s.company_name, s.location
                     ORDER BY avg_rating DESC, rating_count DESC";
+
+        error_log("Executing query: $query with params: " . json_encode($params));
         $stmt = $pdo->prepare($query);
         $stmt->execute($params);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        error_log("Fetched suppliers: " . json_encode($results));
+        return $results;
     } catch (PDOException $e) {
         error_log('Fetch All Suppliers Error: ' . $e->getMessage());
         return [];
@@ -152,7 +154,7 @@ function fetchAllSuppliers($pdo, $order_id = 0, $location_filter = '', $users_id
 function fetchAvailableLocations($pdo, $order_id = 0)
 {
     try {
-        $query = "SELECT DISTINCT s.location 
+        $query = "SELECT DISTINCT TRIM(s.location) AS location 
                   FROM suppliers s";
         $params = [];
 
@@ -163,7 +165,7 @@ function fetchAvailableLocations($pdo, $order_id = 0)
             $params['order_id'] = $order_id;
         }
 
-        $query .= " AND s.location IS NOT NULL ORDER BY s.location";
+        $query .= " WHERE s.location IS NOT NULL AND s.location != '' ORDER BY location";
         $stmt = $pdo->prepare($query);
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_COLUMN);
@@ -252,6 +254,7 @@ function fetchSupplierRatings($pdo, $supplier_id)
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -293,7 +296,8 @@ function fetchSupplierRatings($pdo, $supplier_id)
             box-shadow: var(--box-shadow);
         }
 
-        h1, h2 {
+        h1,
+        h2 {
             color: var(--primary-color);
             margin-bottom: 20px;
             font-weight: 600;
@@ -417,7 +421,9 @@ function fetchSupplierRatings($pdo, $supplier_id)
             transition: var(--transition);
         }
 
-        .star.filled, .star:hover, .star:hover~.star {
+        .star.filled,
+        .star:hover,
+        .star:hover~.star {
             color: var(--warning-color);
         }
 
@@ -489,7 +495,8 @@ function fetchSupplierRatings($pdo, $supplier_id)
             color: #721c24;
         }
 
-        .ratings-section, .top-suppliers {
+        .ratings-section,
+        .top-suppliers {
             margin-top: 30px;
         }
 
@@ -535,21 +542,25 @@ function fetchSupplierRatings($pdo, $supplier_id)
             .container {
                 padding: 15px;
             }
+
             .rating-meta {
                 flex-direction: column;
                 gap: 5px;
             }
+
             .order-item {
                 flex-direction: column;
                 align-items: flex-start;
                 gap: 10px;
             }
+
             select {
                 width: 100%;
             }
         }
     </style>
 </head>
+
 <body>
     <div class="container">
         <h1>Supplier Ratings</h1>
@@ -581,7 +592,7 @@ function fetchSupplierRatings($pdo, $supplier_id)
                 <option value="">All Locations</option>
                 <?php foreach ($available_locations as $location): ?>
                     <option value="<?php echo htmlspecialchars($location); ?>"
-                            <?php echo $location_filter === $location ? 'selected' : ''; ?>>
+                        <?php echo $location_filter === $location ? 'selected' : ''; ?>>
                         <?php echo htmlspecialchars($location); ?>
                     </option>
                 <?php endforeach; ?>
@@ -756,41 +767,41 @@ function fetchSupplierRatings($pdo, $supplier_id)
             console.log('Submitting rating:', data);
 
             fetch('submit_rating.php', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(data)
-            })
-            .then(response => {
-                console.log('Response status:', response.status);
-                if (!response.ok) {
-                    return response.text().then(text => {
-                        console.error('Response text:', text);
-                        throw new Error(`Network response was not ok: ${response.status} ${text}`);
-                    });
-                }
-                return response.json();
-            })
-            .then(data => {
-                console.log('Response data:', data);
-                if (data.success) {
-                    showMessage(data.message || 'Thank you for your feedback!', 'success');
-                    setTimeout(() => {
-                        window.location.reload();
-                    }, 1500);
-                } else {
-                    showMessage(data.message || 'Failed to submit rating. Please try again.', 'error');
-                }
-            })
-            .catch(error => {
-                console.error('Submit Rating Error:', error);
-                showMessage(`An error occurred while submitting your rating: ${error.message}`, 'error');
-            })
-            .finally(() => {
-                submitBtn.textContent = originalText;
-                submitBtn.disabled = false;
-            });
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(data)
+                })
+                .then(response => {
+                    console.log('Response status:', response.status);
+                    if (!response.ok) {
+                        return response.text().then(text => {
+                            console.error('Response text:', text);
+                            throw new Error(`Network response was not ok: ${response.status} ${text}`);
+                        });
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    console.log('Response data:', data);
+                    if (data.success) {
+                        showMessage(data.message || 'Thank you for your feedback!', 'success');
+                        setTimeout(() => {
+                            window.location.reload();
+                        }, 1500);
+                    } else {
+                        showMessage(data.message || 'Failed to submit rating. Please try again.', 'error');
+                    }
+                })
+                .catch(error => {
+                    console.error('Submit Rating Error:', error);
+                    showMessage(`An error occurred while submitting your rating: ${error.message}`, 'error');
+                })
+                .finally(() => {
+                    submitBtn.textContent = originalText;
+                    submitBtn.disabled = false;
+                });
         }
 
         function applyLocationFilter() {
@@ -815,4 +826,5 @@ function fetchSupplierRatings($pdo, $supplier_id)
         document.addEventListener('DOMContentLoaded', setupRatingStars);
     </script>
 </body>
+
 </html>

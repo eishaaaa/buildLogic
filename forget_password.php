@@ -1,4 +1,5 @@
 <?php
+
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception;
 
@@ -15,8 +16,8 @@ $errors = [];
 $success = false;
 
 // Gmail SMTP credentials
-$gmailAddress = ''; // Replace with your Gmail address
-$gmailAppPassword = ''; // Replace with your Google App Password
+$gmailAddress = 'eishaturraazia.262@gmail.com'; // Replace with your Gmail address
+$gmailAppPassword = 'lala gqcv rpwl klll'; // Replace with your Google App Password
 error_log('Session ID: ' . session_id());
 
 // Forgot Password Logic
@@ -55,12 +56,12 @@ if ($action === 'forgot_password') {
                     error_log("Reset token generated: $token for $emailAddress");
 
                     // Send reset link via email using PHPMailer
-                    $resetLink = "http://localhost/Practice/reset_password.php?token=$token&email=" . urlencode($emailAddress);
+                    $resetLink = "http://localhost/webdev/reset_password.php?token=$token&email=" . urlencode($emailAddress);
                     $mail = new PHPMailer(true);
                     try {
                         // Enable SMTP debugging
                         $mail->SMTPDebug = 2;
-                        $mail->Debugoutput = function($str, $level) {
+                        $mail->Debugoutput = function ($str, $level) {
                             error_log("PHPMailer Debug [$level]: $str");
                         };
 
@@ -102,6 +103,7 @@ $pdo = null;
 ?>
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -117,6 +119,7 @@ $pdo = null;
             min-height: 100vh;
             margin: 0;
         }
+
         .form-container {
             max-width: 450px;
             background: white;
@@ -124,15 +127,18 @@ $pdo = null;
             padding: 30px;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
         }
+
         .form-control {
             border-radius: 6px;
             border: 1px solid #ced4da;
             padding: 10px;
         }
+
         .form-control:focus {
             border-color: #007bff;
             box-shadow: 0 0 5px rgba(0, 123, 255, 0.3);
         }
+
         .btn-primary {
             background-color: #007bff;
             border: none;
@@ -140,14 +146,17 @@ $pdo = null;
             padding: 10px;
             font-weight: 500;
         }
+
         .btn-primary:hover {
             background-color: #0056b3;
         }
+
         .error-message {
             color: #dc3545;
             font-size: 0.9rem;
             margin-top: 10px;
         }
+
         .login-link {
             display: block;
             text-align: center;
@@ -156,12 +165,14 @@ $pdo = null;
             color: #007bff;
             text-decoration: none;
         }
+
         .login-link:hover {
             color: #0056b3;
             text-decoration: underline;
         }
     </style>
 </head>
+
 <body>
     <div class="form-container">
         <h2 class="text-center mb-4">Forgot Password</h2>
@@ -206,4 +217,5 @@ $pdo = null;
         });
     </script>
 </body>
+
 </html>

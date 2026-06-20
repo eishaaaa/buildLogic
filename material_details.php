@@ -5,9 +5,25 @@ include 'db_connect.php';
 // Start session
 session_start();
 
-// Check if user is logged in
-if (!isset($_SESSION['email'])) {
-    header('location:login.php');
+// Redirect to login if not authenticated or not a customer
+if (!isset($_SESSION['email']) || $_SESSION['role'] !== 'customer') {
+    header("Location: login.php");
+    exit;
+}
+
+// Fetch users_id from users table based on email
+try {
+    $stmt = $pdo->prepare("SELECT id FROM users WHERE email = ?");
+    $stmt->execute([$_SESSION['email']]);
+    $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$user) {
+        echo "<div class='alert alert-danger text-center'>User not found.</div>";
+        exit;
+    }
+    $users_id = $user['id'];
+} catch (PDOException $e) {
+    echo "<div class='alert alert-danger text-center'>Error: " . htmlspecialchars($e->getMessage()) . "</div>";
     exit;
 }
 
@@ -37,9 +53,11 @@ try {
 // Handle adding to cart
 if (isset($_POST['add_to_cart'])) {
     $quantity = (int)$_POST['quantity'];
-    $email = $_SESSION['email'];
 
     try {
+        // Begin transaction for data consistency
+        $pdo->beginTransaction();
+
         // Re-fetch material to ensure latest stock
         $stmt = $pdo->prepare("SELECT quantity FROM materials WHERE id = ?");
         $stmt->execute([$material_id]);
@@ -47,43 +65,46 @@ if (isset($_POST['add_to_cart'])) {
 
         if ($current_material['quantity'] >= $quantity && $quantity > 0) {
             // Check if item already in cart
-            $stmt = $pdo->prepare("SELECT * FROM cart WHERE material_id = ? AND email = ?");
-            $stmt->execute([$material_id, $email]);
+            $stmt = $pdo->prepare("SELECT * FROM cart WHERE material_id = ? AND users_id = ?");
+            $stmt->execute([$material_id, $users_id]);
 
             if ($stmt->rowCount() > 0) {
                 // Update quantity in cart
-                $stmt = $pdo->prepare("UPDATE cart SET quantity = quantity + ? WHERE material_id = ? AND email = ?");
-                $stmt->execute([$quantity, $material_id, $email]);
+                $stmt = $pdo->prepare("UPDATE cart SET quantity = quantity + ? WHERE material_id = ? AND users_id = ?");
+                $stmt->execute([$quantity, $material_id, $users_id]);
             } else {
                 // Add new item to cart
-                $stmt = $pdo->prepare("INSERT INTO cart (email, material_id, quantity) VALUES (?, ?, ?)");
-                $stmt->execute([$email, $material_id, $quantity]);
+                $stmt = $pdo->prepare("INSERT INTO cart (users_id, material_id, quantity) VALUES (?, ?, ?)");
+                $stmt->execute([$users_id, $material_id, $quantity]);
             }
 
             // Update material quantity
             $stmt = $pdo->prepare("UPDATE materials SET quantity = quantity - ? WHERE id = ?");
             $stmt->execute([$quantity, $material_id]);
-            echo "<script>alert('Added to cart!');</script>";
+
+            $pdo->commit();
+            echo "<script>alert('Added to cart!'); window.location.href='cart.php';</script>";
         } else {
+            $pdo->rollBack();
             echo "<script>alert('Error: Requested quantity exceeds available stock!');</script>";
         }
     } catch (PDOException $e) {
+        $pdo->rollBack();
         echo "<div class='alert alert-danger'>Error: " . htmlspecialchars($e->getMessage()) . "</div>";
     }
 }
 
 // Handle adding to wishlist
 if (isset($_POST['add_to_wishlist'])) {
-    $email = $_SESSION['email'];
     try {
         // Check if item already in wishlist
-        $stmt = $pdo->prepare("SELECT * FROM wishlist WHERE material_id = ? AND email = ?");
-        $stmt->execute([$material_id, $email]);
+        $stmt = $pdo->prepare("SELECT * FROM wishlist WHERE material_id = ? AND users_id = ?");
+        $stmt->execute([$material_id, $users_id]);
         if ($stmt->rowCount() == 0) {
             // Add to wishlist
-            $stmt = $pdo->prepare("INSERT INTO wishlist (email, material_id) VALUES (?, ?)");
-            $stmt->execute([$email, $material_id]);
-            echo "<script>alert('Added to wishlist!');</script>";
+            $stmt = $pdo->prepare("INSERT INTO wishlist (users_id, material_id) VALUES (?, ?)");
+            $stmt->execute([$users_id, $material_id]);
+            echo "<script>alert('Added to wishlist!'); window.location.href='wishlist.php';</script>";
         } else {
             echo "<script>alert('Item already in wishlist!');</script>";
         }
@@ -91,10 +112,12 @@ if (isset($_POST['add_to_wishlist'])) {
         echo "<div class='alert alert-danger'>Error: " . htmlspecialchars($e->getMessage()) . "</div>";
     }
 }
+
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -102,9 +125,25 @@ if (isset($_POST['add_to_wishlist'])) {
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.5.2/dist/css/bootstrap.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
     <style>
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f7fa; }
-        .material-image { max-width: 100%; height: 400px; object-fit: cover; border-radius: 10px; }
-        .material-details { padding: 20px; background: #fff; border-radius: 10px; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1); }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f7fa;
+        }
+
+        .material-image {
+            max-width: 100%;
+            height: 400px;
+            object-fit: cover;
+            border-radius: 10px;
+        }
+
+        .material-details {
+            padding: 20px;
+            background: #fff;
+            border-radius: 10px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+        }
+
         .material-card .btn-add-to-cart,
         .material-details .btn-add-to-cart {
             background-color: #28a745 !important;
@@ -113,8 +152,12 @@ if (isset($_POST['add_to_wishlist'])) {
             padding: 10px 20px;
             border: none !important;
         }
+
         .material-card .btn-add-to-cart:hover,
-        .material-details .btn-add-to-cart:hover { background-color: #218838 !important; }
+        .material-details .btn-add-to-cart:hover {
+            background-color: #218838 !important;
+        }
+
         .material-card .btn-add-to-wishlist,
         .material-details .btn-add-to-wishlist {
             background-color: #007bff !important;
@@ -123,8 +166,12 @@ if (isset($_POST['add_to_wishlist'])) {
             padding: 10px 20px;
             border: none !important;
         }
+
         .material-card .btn-add-to-wishlist:hover,
-        .material-details .btn-add-to-wishlist:hover { background-color: #0056b3 !important; }
+        .material-details .btn-add-to-wishlist:hover {
+            background-color: #0056b3 !important;
+        }
+
         .btn-back {
             display: flex;
             align-items: center;
@@ -138,9 +185,20 @@ if (isset($_POST['add_to_wishlist'])) {
             box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
             margin-right: 10px;
         }
-        .btn-back:hover { background-color: #218838; }
-        .quantity-input { width: 100px; }
-        .out-of-stock { color: #dc3545; font-weight: 600; }
+
+        .btn-back:hover {
+            background-color: #218838;
+        }
+
+        .quantity-input {
+            width: 100px;
+        }
+
+        .out-of-stock {
+            color: #dc3545;
+            font-weight: 600;
+        }
+
         .top-bar {
             display: flex;
             align-items: center;
@@ -151,8 +209,16 @@ if (isset($_POST['add_to_wishlist'])) {
             margin-bottom: 20px;
             position: relative;
         }
-        .location-search { width: 200px; }
-        .general-search { width: 400px; margin: 0 auto; }
+
+        .location-search {
+            width: 200px;
+        }
+
+        .general-search {
+            width: 400px;
+            margin: 0 auto;
+        }
+
         .top-icons {
             position: absolute;
             top: 10px;
@@ -161,6 +227,7 @@ if (isset($_POST['add_to_wishlist'])) {
             gap: 15px;
             z-index: 1000;
         }
+
         .top-icons a {
             display: flex;
             align-items: center;
@@ -174,14 +241,20 @@ if (isset($_POST['add_to_wishlist'])) {
             box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
             transition: background-color 0.3s;
         }
-        .top-icons a:hover { background-color: #0056b3; }
-        .search-container { display: flex; align-items: center; }
+
+        .top-icons a:hover {
+            background-color: #0056b3;
+        }
+
+        .search-container {
+            display: flex;
+            align-items: center;
+        }
     </style>
 </head>
+
 <body>
-    <?php
-    session_start();
-    include 'header.php'; ?>
+    <?php include 'header.php'; ?>
 
     <div class="top-bar">
         <div class="search-container">
@@ -216,7 +289,21 @@ if (isset($_POST['add_to_wishlist'])) {
         <h2 class="text-center mb-4 text-primary"><?php echo htmlspecialchars($material['name']); ?></h2>
         <div class="row">
             <div class="col-md-6">
-                <img src="uploaded_img/<?php echo htmlspecialchars($material['image']); ?>" alt="<?php echo htmlspecialchars($material['name']); ?>" class="material-image">
+                <?php
+                // Use relative path for file_exists, assuming Uploads/ is in web root
+                $image_path = $material['image'] ? $_SERVER['DOCUMENT_ROOT'] . $material['image'] : '';
+                if (!empty($material['image']) && file_exists($image_path)):
+                    // Use URL-friendly path for src
+                    $image_url = htmlspecialchars($material['image']);
+                ?>
+                    <img src="<?php echo $image_url; ?>" alt="<?php echo htmlspecialchars($material['name']); ?>" class="material-image">
+                <?php else: ?>
+                    <div class="placeholder-image">No Image Available</div>
+                    <?php
+                    // Log missing image for debugging
+                    error_log("Image missing for material ID {$material['id']}: {$material['image']}");
+                    ?>
+                <?php endif; ?>
             </div>
             <div class="col-md-6">
                 <div class="material-details">
@@ -232,8 +319,8 @@ if (isset($_POST['add_to_wishlist'])) {
                                 <label for="quantity">Quantity:</label>
                                 <input type="number" name="quantity" id="quantity" class="form-control quantity-input" min="1" value="1" required>
                             </div>
-                            <button type="submit" name="add_to_cart" class="btn btn-add-to-cart mr-2" style="background-color: #28a745; color: #fff; border: none;">Add to Cart</button>
-                            <button type="submit" name="add_to_wishlist" class="btn btn-add-to-wishlist" style="background-color: #007bff; color: #fff; border: none;">Add to Wishlist</button>
+                            <button type="submit" name="add_to_cart" class="btn btn-add-to-cart mr-2">Add to Cart</button>
+                            <button type="submit" name="add_to_wishlist" class="btn btn-add-to-wishlist">Add to Wishlist</button>
                         </form>
                     <?php endif; ?>
                 </div>
@@ -246,4 +333,5 @@ if (isset($_POST['add_to_wishlist'])) {
     <script src="https://code.jquery.com/jquery-3.5.1.slim.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@4.5.2/dist/js/bootstrap.bundle.min.js"></script>
 </body>
+
 </html>

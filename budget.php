@@ -1,21 +1,18 @@
 <?php
-// Enable error reporting for debugging
 ini_set('display_errors', 1);
 ini_set('display_startup_errors', 1);
 error_reporting(E_ALL);
 
 session_start();
-session_regenerate_id(true); // Prevent session fixation
+session_regenerate_id(true);
 
-// Redirect to login if not authenticated or not a customer
 if (!isset($_SESSION['email']) || $_SESSION['role'] !== 'customer') {
     header("Location: login.php");
     exit;
 }
-// Include the database connection
-require 'db_connect.php'; // Ensure connect.php is in C:\xampp\htdocs\Practice\
 
-// City-specific base rates
+require 'db_connect.php';
+
 $cityFactors = [
     'Karachi' => 1500,
     'Lahore' => 1600,
@@ -29,18 +26,16 @@ $laborCostPerSqFt = [
     'Other' => 280
 ];
 
-// Initialize variables
+$errors = [];
 $budgetBreakdown = [];
 $budgetSufficient = true;
 $lastThree = [];
+
 $area = isset($_POST['area']) ? (float)$_POST['area'] : 0;
 $city = isset($_POST['city']) ? htmlspecialchars($_POST['city']) : 'Other';
 $plotSize = isset($_POST['plot_size']) ? htmlspecialchars($_POST['plot_size']) : '';
 $floors = isset($_POST['floors']) ? (int)$_POST['floors'] : 1;
-$totalEstimate = 0;
-$errors = [];
 
-// Convert plot size to sq.ft
 $plotSizeInSqFt = 0;
 switch ($plotSize) {
     case '5 Marla':
@@ -54,9 +49,7 @@ switch ($plotSize) {
         break;
 }
 
-// Handle form submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['budget'])) {
-    // Validate inputs
     $userBudget = (int)$_POST['budget'];
     if ($userBudget <= 0) $errors[] = "Budget must be a positive number.";
     if ($area <= 0) $errors[] = "Area must be a positive number.";
@@ -66,10 +59,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['budget'])) {
     if ($area > $plotSizeInSqFt) {
         $errors[] = "Area per floor ($area sq.ft) cannot exceed plot size ($plotSizeInSqFt sq.ft).";
     }
+
+    $totalEstimate = 0;
     $totalCoveredArea = $area * $floors;
 
     if (empty($errors)) {
-        // Construction Cost
         try {
             $stmt = $pdo->prepare("SELECT name, price FROM materials WHERE city = ? AND name IN ('Bricks', 'Cement', 'Sand (Ravi)', 'Sand (Chenab)', 'Crush (Bajri)', 'Steel (Sarya)')");
             $stmt->execute([$city]);
@@ -88,7 +82,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['budget'])) {
             $costPerSqFt = $cityFactors[$city] ?? 1400;
         }
 
-        // Allocate budget
         $contingency = round($userBudget * 0.07);
         $remainingBudget = $userBudget - $contingency;
         $constructionCost = $remainingBudget * 0.50;
@@ -96,7 +89,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['budget'])) {
         $laborCost = $remainingBudget * 0.20;
         $totalEstimate = $constructionCost + $materialCost + $laborCost + $contingency;
 
-        // Validate feasibility
         try {
             $stmt = $pdo->prepare("SELECT AVG(price) as avg_material FROM materials WHERE city = ? AND name IN ('Tiles', 'Wood', 'Wallpaper', 'Wall Sheets', 'Electrical Items (Basic Set)')");
             $stmt->execute([$city]);
@@ -112,10 +104,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['budget'])) {
             $budgetSufficient = false;
             $errors[] = "Budget is too low for construction. Required: PKR " . number_format($requiredConstructionCost) . ", Allocated: PKR " . number_format($constructionCost);
         }
+
         if ($materialCost < $requiredMaterialCost) {
             $budgetSufficient = false;
             $errors[] = "Budget is too low for materials. Required: PKR " . number_format($requiredMaterialCost) . ", Allocated: PKR " . number_format($materialCost);
         }
+
         $requiredLaborCost = $totalCoveredArea * ($laborCostPerSqFt[$city] ?? 280);
         if ($laborCost < $requiredLaborCost) {
             $budgetSufficient = false;
@@ -130,7 +124,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['budget'])) {
         ];
 
         if ($budgetSufficient) {
-            // Insert into history
             try {
                 $stmt = $pdo->prepare("INSERT INTO budget_history (budget, area, city, plot_size, floors, construction_cost, material, labor, contingency, total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
                 $stmt->execute([$userBudget, $area, $city, $plotSize, $floors, $constructionCost, $materialCost, $laborCost, $contingency, $totalEstimate]);
@@ -141,7 +134,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['budget'])) {
     }
 }
 
-// View past result
 if (isset($_GET['view_id'])) {
     try {
         $id = (int)$_GET['view_id'];
@@ -170,7 +162,6 @@ if (isset($_GET['view_id'])) {
     }
 }
 
-// Get last 3 history entries
 try {
     $stmt = $pdo->query("SELECT * FROM budget_history ORDER BY created_at DESC LIMIT 3");
     $lastThree = $stmt->fetchAll(PDO::FETCH_ASSOC);
